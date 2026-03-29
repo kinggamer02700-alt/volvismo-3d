@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VolvoFábrica 3D - Volvismo</title>
+    <style>
+        body { margin:0; overflow:hidden; font-family: Arial, sans-serif; background:#000; }
+        canvas { display: block; }
+        
+        #ui {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            right: 10px;
+            z-index: 100;
+            pointer-events: none;
+        }
+        .painel {
+            background: rgba(0, 50, 0, 0.9);
+            border: 3px solid #ffd700;
+            border-radius: 15px;
+            padding: 15px;
+            margin: 10px;
+            color: white;
+            pointer-events: auto;
+        }
+        button {
+            background: #ffd700;
+            color: #0a3d0a;
+            border: none;
+            padding: 12px 20px;
+            margin: 5px;
+            border-radius: 8px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+        button:hover { transform: scale(1.1); }
+    </style>
+    <!-- Three.js (versão estável) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r134/three.min.js"></script>
+</head>
+<body>
+    <div id="ui">
+        <div class="painel">
+            <h1 style="margin:0; color:#ffd700;">🚗 VolvoFábrica 3D</h1>
+            <p><strong>Carros: <span id="carros">0</span> | Qualidade: <span id="qualidade">50</span>% | Satisfação: <span id="satisfacao">70</span>% | R$ <span id="dinheiro">5000</span></strong></p>
+        </div>
+
+        <div class="painel" style="display:flex; gap:10px; flex-wrap:wrap;">
+            <button onclick="trabalhar()">Trabalhar em Equipe</button>
+            <button onclick="melhorarQualidade()">Treinamento (R$800)</button>
+            <button onclick="aumentarSatisfacao()">Condições (R$1200)</button>
+            <button onclick="contratarEquipe()">Nova Equipe (R$3000)</button>
+        </div>
+    </div>
+
+    <script>
+        // === VARIÁVEIS DO JOGO ===
+        let carros = 0;
+        let qualidade = 50;
+        let satisfacao = 70;
+        let dinheiro = 5000;
+        let equipes = 3;
+
+        // === THREE.JS - Cena 3D ===
+        let scene, camera, renderer;
+        let carro3D;
+        let assemblyLine = [];
+
+        function initThree() {
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x112211);
+
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.set(0, 8, 15);
+            camera.lookAt(0, 0, 0);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            document.body.appendChild(renderer.domElement);
+
+            // Luzes
+            const luzAmbiente = new THREE.AmbientLight(0xffffff, 0.6);
+            scene.add(luzAmbiente);
+            const luzDirecional = new THREE.DirectionalLight(0xffddaa, 1);
+            luzDirecional.position.set(10, 20, 10);
+            scene.add(luzDirecional);
+
+            // Chão da fábrica
+            const chaoGeo = new THREE.PlaneGeometry(40, 20);
+            const chaoMat = new THREE.MeshStandardMaterial({ color: 0x333333, roughness: 0.8 });
+            const chao = new THREE.Mesh(chaoGeo, chaoMat);
+            chao.rotation.x = -Math.PI / 2;
+            chao.position.y = -0.1;
+            scene.add(chao);
+
+            // Linha de montagem (faixa cinza)
+            const lineGeo = new THREE.PlaneGeometry(30, 3);
+            const lineMat = new THREE.MeshStandardMaterial({ color: 0x555555 });
+            const line = new THREE.Mesh(lineGeo, lineMat);
+            line.rotation.x = -Math.PI / 2;
+            line.position.set(0, 0.01, 0);
+            scene.add(line);
+
+            criarCarro3D();
+            animate();
+        }
+
+        function criarCarro3D() {
+            carro3D = new THREE.Group();
+
+            // Corpo do carro
+            const bodyGeo = new THREE.BoxGeometry(4, 1.5, 2);
+            const bodyMat = new THREE.MeshStandardMaterial({ color: 0x0033aa });
+            const body = new THREE.Mesh(bodyGeo, bodyMat);
+            body.position.y = 1;
+            carro3D.add(body);
+
+            // Cabine
+            const cabinGeo = new THREE.BoxGeometry(1.8, 1, 1.8);
+            const cabinMat = new THREE.MeshStandardMaterial({ color: 0x66aaff });
+            const cabin = new THREE.Mesh(cabinGeo, cabinMat);
+            cabin.position.set(-0.5, 2, 0);
+            carro3D.add(cabin);
+
+            // Rodas
+            const wheelGeo = new THREE.CylinderGeometry(0.4, 0.4, 0.3, 32);
+            const wheelMat = new THREE.MeshStandardMaterial({ color: 0x222222 });
+            const positions = [[-1.2, 0.5, 1], [-1.2, 0.5, -1], [1.2, 0.5, 1], [1.2, 0.5, -1]];
+            positions.forEach(pos => {
+                const wheel = new THREE.Mesh(wheelGeo, wheelMat);
+                wheel.rotation.z = Math.PI / 2;
+                wheel.position.set(pos[0], pos[1], pos[2]);
+                carro3D.add(wheel);
+            });
+
+            carro3D.position.set(-12, 0, 0);
+            scene.add(carro3D);
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            // Faz o carro andar lentamente na linha
+            if (carro3D) {
+                carro3D.position.x += 0.05;
+                if (carro3D.position.x > 15) carro3D.position.x = -15;
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        // === FUNÇÕES DO JOGO (mesmas do 2D) ===
+        function atualizarUI() {
+            document.getElementById('carros').textContent = carros;
+            document.getElementById('qualidade').textContent = qualidade;
+            document.getElementById('satisfacao').textContent = satisfacao;
+            document.getElementById('dinheiro').textContent = dinheiro.toLocaleString('pt-BR');
+        }
+
+        function trabalhar() {
+            carros += Math.floor(Math.random() * 3) + 1;
+            dinheiro += 50 + Math.floor(qualidade / 2);
+            if (Math.random() > 0.5) qualidade = Math.min(100, qualidade + 3);
+            if (Math.random() > 0.5) satisfacao = Math.min(100, satisfacao + 4);
+
+            // Efeito visual: carro dá um "salto"
+            if (carro3D) {
+                carro3D.position.y = 1.5;
+                setTimeout(() => { carro3D.position.y = 0; }, 200);
+            }
+
+            atualizarUI();
+        }
+
+        function melhorarQualidade() {
+            if (dinheiro >= 800) {
+                dinheiro -= 800;
+                qualidade = Math.min(100, qualidade + 15);
+                atualizarUI();
+            } else alert("Dinheiro insuficiente!");
+        }
+
+        function aumentarSatisfacao() {
+            if (dinheiro >= 1200) {
+                dinheiro -= 1200;
+                satisfacao = Math.min(100, satisfacao + 20);
+                atualizarUI();
+            } else alert("Dinheiro insuficiente!");
+        }
+
+        function contratarEquipe() {
+            if (dinheiro >= 3000) {
+                dinheiro -= 3000;
+                equipes++;
+                atualizarUI();
+            } else alert("Dinheiro insuficiente!");
+        }
+
+        // Inicia tudo
+        window.onload = function() {
+            initThree();
+            atualizarUI();
+
+            // Produção automática
+            setInterval(() => {
+                if (Math.random() > 0.3) {
+                    carros += Math.floor(equipes * 0.8);
+                    dinheiro += 20;
+                    atualizarUI();
+                }
+            }, 1500);
+        };
+
+        // Redimensionar janela
+        window.addEventListener('resize', () => {
+            if (camera && renderer) {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            }
+        });
+    </script>
+</body>
+</html>
