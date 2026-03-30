@@ -3,223 +3,421 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>VolvoFábrica 3D - Volvismo</title>
+    <title>🚗 VolvoFábrica 3D - Primeira Pessoa</title>
     <style>
-        body { margin:0; overflow:hidden; font-family: Arial, sans-serif; background:#000; }
+        body { margin:0; overflow:hidden; font-family: Arial, sans-serif; background:#000; color:#fff; }
         canvas { display: block; }
         
-        #ui {
-            position: absolute;
-            top: 10px;
-            left: 10px;
-            right: 10px;
-            z-index: 100;
-            pointer-events: none;
-        }
+        #ui { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 100; }
+        #crosshair { position: absolute; top: 50%; left: 50%; font-size: 30px; transform: translate(-50%, -50%); pointer-events: none; }
+        
         .painel {
-            background: rgba(0, 50, 0, 0.9);
+            background: rgba(0, 50, 0, 0.95);
             border: 3px solid #ffd700;
             border-radius: 15px;
-            padding: 15px;
-            margin: 10px;
-            color: white;
+            padding: 20px;
+            margin: 20px;
+            max-width: 600px;
             pointer-events: auto;
         }
         button {
             background: #ffd700;
             color: #0a3d0a;
             border: none;
-            padding: 12px 20px;
-            margin: 5px;
-            border-radius: 8px;
+            padding: 15px 25px;
+            margin: 8px;
+            border-radius: 10px;
+            font-size: 1.1em;
             font-weight: bold;
             cursor: pointer;
         }
-        button:hover { transform: scale(1.1); }
+        button:hover { transform: scale(1.05); }
+        
+        #instrucao { position: absolute; bottom: 20px; left: 20px; background: rgba(0,0,0,0.7); padding: 10px 20px; border-radius: 10px; }
+        #quiz { display: none; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 90%; max-width: 700px; }
     </style>
-    <!-- Three.js (versão estável) -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r134/three.min.js"></script>
 </head>
 <body>
     <div id="ui">
-        <div class="painel">
-            <h1 style="margin:0; color:#ffd700;">🚗 VolvoFábrica 3D</h1>
-            <p><strong>Carros: <span id="carros">0</span> | Qualidade: <span id="qualidade">50</span>% | Satisfação: <span id="satisfacao">70</span>% | R$ <span id="dinheiro">5000</span></strong></p>
+        <div id="crosshair">+</div>
+        
+        <div id="instrucao">
+            <strong>WASD</strong> = Andar &nbsp;&nbsp; <strong>MOUSE</strong> = Olhar &nbsp;&nbsp; 
+            <strong>CLIQUE</strong> nas estações = Montar o carro &nbsp;&nbsp; 
+            <strong>ESC</strong> = Liberar mouse
         </div>
 
-        <div class="painel" style="display:flex; gap:10px; flex-wrap:wrap;">
-            <button onclick="trabalhar()">Trabalhar em Equipe</button>
-            <button onclick="melhorarQualidade()">Treinamento (R$800)</button>
-            <button onclick="aumentarSatisfacao()">Condições (R$1200)</button>
-            <button onclick="contratarEquipe()">Nova Equipe (R$3000)</button>
+        <!-- HUD de progresso -->
+        <div style="position:absolute; top:20px; left:20px; background:rgba(0,50,0,0.9); padding:15px; border-radius:10px; border:2px solid #ffd700;">
+            Peças montadas: <span id="progresso">0/4</span><br>
+            <span style="font-size:0.9em;">Monte o carro completo para desbloquear o Quiz do Volvismo</span>
+        </div>
+
+        <!-- Tela inicial -->
+        <div id="telaInicial" class="painel" style="position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); text-align:center;">
+            <h1 style="color:#ffd700; font-size:2.5em;">🚗 VolvoFábrica 3D</h1>
+            <h2>Modo Primeira Pessoa</h2>
+            <p><strong>Bem-vindo à fábrica Volvo de Kalmar!</strong><br>
+               Você é um operário. Monte o carro nas 4 estações usando os princípios do Volvismo.<br>
+               Depois responda o quiz sobre o Volvismo.</p>
+            <button onclick="iniciarJogo()">COMEÇAR O JOGO</button>
+        </div>
+
+        <!-- Quiz -->
+        <div id="quiz" class="painel">
+            <h2 id="perguntaTitulo" style="color:#ffd700;">Pergunta 1/5</h2>
+            <p id="perguntaTexto" style="font-size:1.3em; margin:20px 0;"></p>
+            <div id="opcoes"></div>
+            <div id="feedback" style="margin-top:20px; font-weight:bold; min-height:30px;"></div>
+            <button id="btnProxima" onclick="proximaPergunta()" style="display:none;">Próxima pergunta →</button>
         </div>
     </div>
 
     <script>
-        // === VARIÁVEIS DO JOGO ===
-        let carros = 0;
-        let qualidade = 50;
-        let satisfacao = 70;
-        let dinheiro = 5000;
-        let equipes = 3;
-
-        // === THREE.JS - Cena 3D ===
+        // ==================== VARIÁVEIS DO JOGO ====================
         let scene, camera, renderer;
-        let carro3D;
-        let assemblyLine = [];
+        let move = { forward: false, backward: false, left: false, right: false };
+        let velocity = new THREE.Vector3();
+        let direction = new THREE.Vector3();
+        let yaw = 0, pitch = 0;
+        let peçasMontadas = 0;
+        const totalPeças = 4;
+        let carroMontado = false;
 
+        // Estações de montagem
+        let estacoes = [];
+        let estacaoNomes = ["Chassi", "Motor", "Rodas", "Pintura"];
+
+        // Quiz
+        let perguntas = [
+            {
+                q: "Em que ano o Volvismo foi criado pela Volvo?",
+                a: ["1974", "1985", "1968", "1999"],
+                correta: 0
+            },
+            {
+                q: "Qual era o principal objetivo do Volvismo?",
+                a: ["Dar mais autonomia aos trabalhadores", "Aumentar a velocidade da linha de montagem", "Reduzir o número de funcionários", "Automatizar completamente a fábrica"],
+                correta: 0
+            },
+            {
+                q: "Onde ficava a famosa fábrica do Volvismo?",
+                a: ["Kalmar (Suécia)", "Gotemburgo", "Torslanda", "São Paulo"],
+                correta: 0
+            },
+            {
+                q: "No Volvismo os trabalhadores trabalhavam em:",
+                a: ["Equipes autônomas", "Linhas fixas de montagem", "Turnos individuais", "Apenas com robôs"],
+                correta: 0
+            },
+            {
+                q: "Qual foi um dos grandes resultados do Volvismo?",
+                a: ["Maior satisfação dos trabalhadores e qualidade dos carros", "Menor custo de produção", "Carros mais baratos", "Produção mais rápida"],
+                correta: 0
+            }
+        ];
+        let perguntaAtual = 0;
+
+        // ==================== INICIAR THREE.JS ====================
         function initThree() {
             scene = new THREE.Scene();
             scene.background = new THREE.Color(0x112211);
+            scene.fog = new THREE.Fog(0x112211, 10, 80);
 
-            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
-            camera.position.set(0, 8, 15);
-            camera.lookAt(0, 0, 0);
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 100);
+            camera.position.set(0, 1.7, 8);
 
             renderer = new THREE.WebGLRenderer({ antialias: true });
             renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.shadowMap.enabled = true;
             document.body.appendChild(renderer.domElement);
 
-            // Luzes
+            // Luzes da fábrica
             const luzAmbiente = new THREE.AmbientLight(0xffffff, 0.6);
             scene.add(luzAmbiente);
-            const luzDirecional = new THREE.DirectionalLight(0xffddaa, 1);
-            luzDirecional.position.set(10, 20, 10);
-            scene.add(luzDirecional);
+            const luzTeto = new THREE.DirectionalLight(0xffeecc, 1);
+            luzTeto.position.set(10, 20, 5);
+            scene.add(luzTeto);
 
             // Chão da fábrica
-            const chaoGeo = new THREE.PlaneGeometry(40, 20);
-            const chaoMat = new THREE.MeshStandardMaterial({ color: 0x333333, roughness: 0.8 });
+            const chaoGeo = new THREE.PlaneGeometry(80, 80);
+            const chaoMat = new THREE.MeshStandardMaterial({ color: 0x333333, roughness: 0.9 });
             const chao = new THREE.Mesh(chaoGeo, chaoMat);
             chao.rotation.x = -Math.PI / 2;
-            chao.position.y = -0.1;
             scene.add(chao);
 
-            // Linha de montagem (faixa cinza)
-            const lineGeo = new THREE.PlaneGeometry(30, 3);
-            const lineMat = new THREE.MeshStandardMaterial({ color: 0x555555 });
-            const line = new THREE.Mesh(lineGeo, lineMat);
-            line.rotation.x = -Math.PI / 2;
-            line.position.set(0, 0.01, 0);
-            scene.add(line);
+            // Paredes da fábrica
+            const paredeMat = new THREE.MeshStandardMaterial({ color: 0x555555 });
+            const parede1 = new THREE.Mesh(new THREE.BoxGeometry(80, 15, 2), paredeMat);
+            parede1.position.set(0, 7.5, -40);
+            scene.add(parede1);
+            const parede2 = parede1.clone();
+            parede2.position.set(0, 7.5, 40);
+            scene.add(parede2);
 
-            criarCarro3D();
+            // Criar estações de montagem
+            criarEstacoes();
+
+            // Criar o carro (inicialmente invisível)
+            criarCarro();
+
             animate();
         }
 
-        function criarCarro3D() {
-            carro3D = new THREE.Group();
+        function criarEstacoes() {
+            estacoes = [];
+            const positions = [
+                new THREE.Vector3(-12, 0, -10),
+                new THREE.Vector3(-12, 0, 5),
+                new THREE.Vector3(12, 0, -10),
+                new THREE.Vector3(12, 0, 5)
+            ];
 
-            // Corpo do carro
-            const bodyGeo = new THREE.BoxGeometry(4, 1.5, 2);
-            const bodyMat = new THREE.MeshStandardMaterial({ color: 0x0033aa });
-            const body = new THREE.Mesh(bodyGeo, bodyMat);
-            body.position.y = 1;
-            carro3D.add(body);
+            for (let i = 0; i < 4; i++) {
+                const group = new THREE.Group();
 
-            // Cabine
-            const cabinGeo = new THREE.BoxGeometry(1.8, 1, 1.8);
-            const cabinMat = new THREE.MeshStandardMaterial({ color: 0x66aaff });
-            const cabin = new THREE.Mesh(cabinGeo, cabinMat);
-            cabin.position.set(-0.5, 2, 0);
-            carro3D.add(cabin);
+                // Base da estação
+                const base = new THREE.Mesh(
+                    new THREE.BoxGeometry(6, 0.3, 4),
+                    new THREE.MeshStandardMaterial({ color: 0x888888 })
+                );
+                base.position.y = 0.15;
+                group.add(base);
 
-            // Rodas
-            const wheelGeo = new THREE.CylinderGeometry(0.4, 0.4, 0.3, 32);
-            const wheelMat = new THREE.MeshStandardMaterial({ color: 0x222222 });
-            const positions = [[-1.2, 0.5, 1], [-1.2, 0.5, -1], [1.2, 0.5, 1], [1.2, 0.5, -1]];
-            positions.forEach(pos => {
-                const wheel = new THREE.Mesh(wheelGeo, wheelMat);
-                wheel.rotation.z = Math.PI / 2;
-                wheel.position.set(pos[0], pos[1], pos[2]);
-                carro3D.add(wheel);
-            });
+                // Placa com nome
+                const placa = new THREE.Mesh(
+                    new THREE.PlaneGeometry(4, 1.5),
+                    new THREE.MeshStandardMaterial({ color: 0x003366, side: THREE.DoubleSide })
+                );
+                placa.position.set(0, 2.5, 2.1);
+                placa.rotation.y = Math.PI;
+                group.add(placa);
 
-            carro3D.position.set(-12, 0, 0);
-            scene.add(carro3D);
+                group.position.copy(positions[i]);
+                scene.add(group);
+                estacoes.push(group);
+
+                // Salvar qual peça é
+                group.userData = { indice: i, nome: estacaoNomes[i], montada: false };
+            }
         }
 
+        let carroGrupo;
+        function criarCarro() {
+            carroGrupo = new THREE.Group();
+            
+            // Corpo base (chassi)
+            const chassi = new THREE.Mesh(
+                new THREE.BoxGeometry(5, 1.2, 2.2),
+                new THREE.MeshStandardMaterial({ color: 0x0033aa })
+            );
+            chassi.position.y = 1;
+            carroGrupo.add(chassi);
+
+            // Cabine
+            const cabine = new THREE.Mesh(
+                new THREE.BoxGeometry(2.2, 1.4, 1.8),
+                new THREE.MeshStandardMaterial({ color: 0x66aaff })
+            );
+            cabine.position.set(-0.8, 2.2, 0);
+            carroGrupo.add(cabine);
+
+            // Rodas (invisíveis no início)
+            carroGrupo.userData = { rodasVisiveis: false, pintado: false };
+
+            carroGrupo.position.set(0, 0, -25);
+            carroGrupo.visible = false;
+            scene.add(carroGrupo);
+        }
+
+        // ==================== CONTROLES PRIMEIRA PESSOA ====================
+        function ativarPointerLock() {
+            document.addEventListener('click', () => {
+                if (document.pointerLockElement !== renderer.domElement) {
+                    renderer.domElement.requestPointerLock();
+                }
+            });
+
+            document.addEventListener('pointerlockchange', () => {
+                if (document.pointerLockElement !== renderer.domElement) {
+                    document.getElementById('instrucao').innerHTML += "<br><span style='color:#ff0'>Mouse liberado. Clique na tela para voltar.</span>";
+                }
+            });
+
+            document.addEventListener('mousemove', (e) => {
+                if (document.pointerLockElement === renderer.domElement) {
+                    yaw -= e.movementX * 0.002;
+                    pitch -= e.movementY * 0.002;
+                    pitch = Math.max(-Math.PI/2, Math.min(Math.PI/2, pitch));
+                    camera.rotation.set(pitch, yaw, 0);
+                }
+            });
+
+            window.addEventListener('keydown', (e) => {
+                switch(e.code) {
+                    case 'KeyW': move.forward = true; break;
+                    case 'KeyS': move.backward = true; break;
+                    case 'KeyA': move.left = true; break;
+                    case 'KeyD': move.right = true; break;
+                }
+            });
+
+            window.addEventListener('keyup', (e) => {
+                switch(e.code) {
+                    case 'KeyW': move.forward = false; break;
+                    case 'KeyS': move.backward = false; break;
+                    case 'KeyA': move.left = false; break;
+                    case 'KeyD': move.right = false; break;
+                }
+            });
+        }
+
+        // ==================== RAYCASTING (clicar nas estações) ====================
+        function checarClique() {
+            const raycaster = new THREE.Raycaster();
+            raycaster.setFromCamera(new THREE.Vector2(0,0), camera);
+
+            const intersects = raycaster.intersectObjects(scene.children, true);
+            
+            for (let intersect of intersects) {
+                let obj = intersect.object;
+                while (obj && !obj.userData.indice) obj = obj.parent;
+                if (obj && obj.userData.indice !== undefined && !obj.userData.montada) {
+                    obj.userData.montada = true;
+                    peçasMontadas++;
+                    document.getElementById('progresso').textContent = `${peçasMontadas}/${totalPeças}`;
+
+                    // Efeito visual
+                    obj.children[0].material.color.set(0x00ff00);
+
+                    if (peçasMontadas === totalPeças) {
+                        finalizarMontagem();
+                    }
+                    return;
+                }
+            }
+        }
+
+        function finalizarMontagem() {
+            carroMontado = true;
+            carroGrupo.visible = true;
+            
+            // Animação do carro saindo da linha
+            let z = -25;
+            const anim = setInterval(() => {
+                z += 0.8;
+                carroGrupo.position.z = z;
+                if (z > 10) {
+                    clearInterval(anim);
+                    mostrarQuiz();
+                }
+            }, 30);
+        }
+
+        // ==================== QUIZ ====================
+        function mostrarQuiz() {
+            document.getElementById('quiz').style.display = 'block';
+            perguntaAtual = 0;
+            mostrarPergunta();
+        }
+
+        function mostrarPergunta() {
+            const p = perguntas[perguntaAtual];
+            document.getElementById('perguntaTitulo').textContent = `Pergunta ${perguntaAtual + 1}/5`;
+            document.getElementById('perguntaTexto').textContent = p.q;
+
+            const divOpcoes = document.getElementById('opcoes');
+            divOpcoes.innerHTML = '';
+
+            p.a.forEach((opcao, i) => {
+                const btn = document.createElement('button');
+                btn.textContent = opcao;
+                btn.style.width = '100%';
+                btn.style.margin = '8px 0';
+                btn.onclick = () => verificarResposta(i);
+                divOpcoes.appendChild(btn);
+            });
+
+            document.getElementById('feedback').innerHTML = '';
+            document.getElementById('btnProxima').style.display = 'none';
+        }
+
+        function verificarResposta(escolha) {
+            const p = perguntas[perguntaAtual];
+            const feedback = document.getElementById('feedback');
+
+            if (escolha === p.correta) {
+                feedback.innerHTML = `<span style="color:#0f0">✅ Resposta correta!</span>`;
+            } else {
+                feedback.innerHTML = `<span style="color:#f00">❌ Errado! A correta era: ${p.a[p.correta]}</span>`;
+            }
+
+            document.getElementById('btnProxima').style.display = 'block';
+
+            // Desabilitar botões
+            const botoes = document.getElementById('opcoes').querySelectorAll('button');
+            botoes.forEach(b => b.disabled = true);
+        }
+
+        function proximaPergunta() {
+            perguntaAtual++;
+            if (perguntaAtual < perguntas.length) {
+                mostrarPergunta();
+            } else {
+                finalizarJogo();
+            }
+        }
+
+        function finalizarJogo() {
+            document.getElementById('quiz').innerHTML = `
+                <h1 style="color:#ffd700; text-align:center;">🏆 PARABÉNS!</h1>
+                <p style="font-size:1.4em; text-align:center;">Você montou o carro usando o Volvismo e completou o quiz!<br><br>
+                Você entendeu que autonomia e trabalho em equipe geram mais qualidade.</p>
+                <button onclick="location.reload()" style="margin:20px auto; display:block;">Jogar novamente</button>
+            `;
+        }
+
+        // ==================== LOOP PRINCIPAL ====================
         function animate() {
             requestAnimationFrame(animate);
 
-            // Faz o carro andar lentamente na linha
-            if (carro3D) {
-                carro3D.position.x += 0.05;
-                if (carro3D.position.x > 15) carro3D.position.x = -15;
-            }
+            // Movimento
+            velocity.x -= velocity.x * 10 * 0.016;
+            velocity.z -= velocity.z * 10 * 0.016;
+
+            direction.z = Number(move.forward) - Number(move.backward);
+            direction.x = Number(move.right) - Number(move.left);
+            direction.normalize();
+
+            const speed = 12;
+            if (move.forward || move.backward) velocity.z -= direction.z * speed * 0.016;
+            if (move.left || move.right) velocity.x -= direction.x * speed * 0.016;
+
+            camera.translateX(velocity.x);
+            camera.translateZ(velocity.z);
+
+            // Limite da fábrica
+            camera.position.x = Math.max(-38, Math.min(38, camera.position.x));
+            camera.position.z = Math.max(-38, Math.min(38, camera.position.z));
 
             renderer.render(scene, camera);
         }
 
-        // === FUNÇÕES DO JOGO (mesmas do 2D) ===
-        function atualizarUI() {
-            document.getElementById('carros').textContent = carros;
-            document.getElementById('qualidade').textContent = qualidade;
-            document.getElementById('satisfacao').textContent = satisfacao;
-            document.getElementById('dinheiro').textContent = dinheiro.toLocaleString('pt-BR');
+        function iniciarJogo() {
+            document.getElementById('telaInicial').style.display = 'none';
+            ativarPointerLock();
+            window.addEventListener('click', checarClique);
         }
 
-        function trabalhar() {
-            carros += Math.floor(Math.random() * 3) + 1;
-            dinheiro += 50 + Math.floor(qualidade / 2);
-            if (Math.random() > 0.5) qualidade = Math.min(100, qualidade + 3);
-            if (Math.random() > 0.5) satisfacao = Math.min(100, satisfacao + 4);
+        // ==================== INICIAR TUDO ====================
+        window.onload = initThree;
 
-            // Efeito visual: carro dá um "salto"
-            if (carro3D) {
-                carro3D.position.y = 1.5;
-                setTimeout(() => { carro3D.position.y = 0; }, 200);
-            }
-
-            atualizarUI();
-        }
-
-        function melhorarQualidade() {
-            if (dinheiro >= 800) {
-                dinheiro -= 800;
-                qualidade = Math.min(100, qualidade + 15);
-                atualizarUI();
-            } else alert("Dinheiro insuficiente!");
-        }
-
-        function aumentarSatisfacao() {
-            if (dinheiro >= 1200) {
-                dinheiro -= 1200;
-                satisfacao = Math.min(100, satisfacao + 20);
-                atualizarUI();
-            } else alert("Dinheiro insuficiente!");
-        }
-
-        function contratarEquipe() {
-            if (dinheiro >= 3000) {
-                dinheiro -= 3000;
-                equipes++;
-                atualizarUI();
-            } else alert("Dinheiro insuficiente!");
-        }
-
-        // Inicia tudo
-        window.onload = function() {
-            initThree();
-            atualizarUI();
-
-            // Produção automática
-            setInterval(() => {
-                if (Math.random() > 0.3) {
-                    carros += Math.floor(equipes * 0.8);
-                    dinheiro += 20;
-                    atualizarUI();
-                }
-            }, 1500);
-        };
-
-        // Redimensionar janela
+        // Responsivo
         window.addEventListener('resize', () => {
-            if (camera && renderer) {
-                camera.aspect = window.innerWidth / window.innerHeight;
-                camera.updateProjectionMatrix();
-                renderer.setSize(window.innerWidth, window.innerHeight);
-            }
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
         });
     </script>
 </body>
